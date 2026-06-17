@@ -149,8 +149,20 @@ public struct Theme: @unchecked Sendable {
   // MARK: - Static methods
   static func applyMarkdown(markdown: MarkdownNode, with theme: Theme) -> [NSAttributedString.Key:
     Any] {
-    guard let attributes = theme.styles[markdown.type]?.attributes else { return [:] }
-    return attributes
+    switch markdown.type {
+    case .checkboxUnchecked:
+      return [.foregroundColor: UniversalColor.dimLabel]
+    case .checkboxChecked:
+      return [.foregroundColor: UniversalColor.dimLabel]
+    case .checkboxCheckedLine:
+      return [
+        .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+        .foregroundColor: UniversalColor.veryDimLabel
+      ]
+    default:
+      guard let attributes = theme.styles[markdown.type]?.attributes else { return [:] }
+      return attributes
+    }
   }
 
   static func applyBody(with theme: Theme) -> [NSAttributedString.Key: Any] {

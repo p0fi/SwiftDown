@@ -35,6 +35,26 @@ public class MarkdownEngine {
   private func collectNodes(from markup: Markup, offset: Int) -> [MarkdownNode] {
     var nodes: [MarkdownNode] = []
 
+    // Special handling for checkbox list items
+    if let listItem = markup as? ListItem, let checkbox = listItem.checkbox {
+      let isChecked = (checkbox == .checked)
+
+      if let range = nsRange(for: markup, offset: offset) {
+        nodes.append(MarkdownNode(range: range, type: .list))
+        if isChecked {
+          nodes.append(MarkdownNode(range: range, type: .checkboxCheckedLine))
+        }
+      }
+      if let markerRange = checkboxMarkerRange(for: listItem, offset: offset) {
+        nodes.append(MarkdownNode(range: markerRange, type: isChecked ? .checkboxChecked : .checkboxUnchecked))
+      }
+      // Recurse for inline styles (bold/italic within the list item text)
+      for child in markup.children {
+        nodes.append(contentsOf: collectNodes(from: child, offset: offset))
+      }
+      return nodes
+    }
+
     if let node = markdownNode(from: markup, offset: offset) {
       nodes.append(node)
     }
@@ -47,6 +67,28 @@ public class MarkdownEngine {
     }
 
     return nodes
+  }
+
+  private func checkboxMarkerRange(for listItem: ListItem, offset: Int) -> NSRange? {
+    guard let sourceRange = listItem.range else { return nil }
+    let startLine = sourceRange.lowerBound.line - 1
+    guard startLine < lineOffsets.count else { return nil }
+
+    let utf8 = text.utf8
+    var pos = lineOffsets[startLine]
+    // Scan forward on this line until we find the '[' of the checkbox marker
+    while pos < utf8.count {
+      let byte = utf8[utf8.index(utf8.startIndex, offsetBy: pos)]
+      if byte == UInt8(ascii: "[") { break }
+      if byte == UInt8(ascii: "\n") { return nil }
+      pos += 1
+    }
+    guard pos + 3 <= utf8.count else { return nil }
+
+    let startIdx = utf8.index(utf8.startIndex, offsetBy: pos)
+    let endIdx   = utf8.index(utf8.startIndex, offsetBy: pos + 3)
+    let ns = NSRange(startIdx..<endIdx, in: text)
+    return NSRange(location: ns.location + offset, length: ns.length)
   }
 
   private func markdownNode(from markup: Markup, offset: Int) -> MarkdownNode? {

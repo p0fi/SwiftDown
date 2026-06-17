@@ -37,6 +37,9 @@ public struct MarkdownNode: Equatable {
     case link
     case image
     case body
+    case checkboxUnchecked   // the [ ] marker
+    case checkboxChecked     // the [x] marker
+    case checkboxCheckedLine // full line of a checked item (strikethrough)
 
     var rawValue: Int {
       switch self {
@@ -55,6 +58,9 @@ public struct MarkdownNode: Equatable {
       case .link: return 19
       case .image: return 20
       case .body: return 21
+      case .checkboxUnchecked: return 22
+      case .checkboxChecked: return 23
+      case .checkboxCheckedLine: return 24
       }
     }
 
@@ -70,6 +76,9 @@ public struct MarkdownNode: Equatable {
       case 19: return MarkdownType.link
       case 20: return MarkdownType.image
       case 21: return MarkdownType.body
+      case 22: return MarkdownType.checkboxUnchecked
+      case 23: return MarkdownType.checkboxChecked
+      case 24: return MarkdownType.checkboxCheckedLine
       default: return nil
       }
     }
@@ -103,6 +112,9 @@ public struct MarkdownNode: Equatable {
       case "italic": return MarkdownType.italic
       case "blockQuote": return MarkdownType.quote
       case "list": return MarkdownType.list
+      case "checkboxUnchecked": return MarkdownType.checkboxUnchecked
+      case "checkboxChecked": return MarkdownType.checkboxChecked
+      case "checkboxCheckedLine": return MarkdownType.checkboxCheckedLine
       default: return nil
       }
     }

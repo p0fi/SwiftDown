@@ -13,10 +13,20 @@ import Foundation
   typealias UniversalFont = UIFont
   typealias UniversalFontDescriptor = UIFontDescriptor
   typealias UniversalTraits = UIFontDescriptor.SymbolicTraits
+
+  extension UIColor {
+    static var dimLabel: UIColor { .secondaryLabel }
+    static var veryDimLabel: UIColor { .tertiaryLabel }
+  }
 #elseif os(macOS)
   import AppKit
   typealias UniversalColor = NSColor
   typealias UniversalFont = NSFont
   typealias UniversalFontDescriptor = NSFontDescriptor
   typealias UniversalTraits = NSFontDescriptor.SymbolicTraits
+
+  extension NSColor {
+    static var dimLabel: NSColor { .secondaryLabelColor }
+    static var veryDimLabel: NSColor { .tertiaryLabelColor }
+  }
 #endif

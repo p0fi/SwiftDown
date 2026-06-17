@@ -5,6 +5,22 @@
 //  Created by Quentin Eude on 16/03/2021.
 //
 
+import Foundation
+
+/// Returns the NSRange of a GFM task-list checkbox marker (`[ ]` or `[x]`) that contains `charIndex`.
+private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) -> NSRange? {
+  let pattern = #"(?m)^[ \t]*[-*+] (\[[x ]\])"#
+  guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+  let ns = string as NSString
+  let fullRange = NSRange(location: 0, length: ns.length)
+  for match in regex.matches(in: string, range: fullRange) {
+    let markerRange = match.range(at: 1)
+    guard markerRange.location != NSNotFound else { continue }
+    if NSLocationInRange(charIndex, markerRange) { return markerRange }
+  }
+  return nil
+}
+
 #if os(iOS)
   import UIKit
 
@@ -53,6 +69,26 @@
         self.highlighter = SwiftDownHighlighter(textView: self)
       }
     }
+
+    public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+      guard let touch = touches.first else {
+        super.touchesBegan(touches, with: event)
+        return
+      }
+      let point = touch.location(in: self)
+      let charIndex = layoutManager.characterIndex(
+        for: point, in: textContainer,
+        fractionOfDistanceBetweenInsertionPoints: nil)
+      if let markerRange = gfmCheckboxNSRange(containing: charIndex, in: text) {
+        let current = (text as NSString).substring(with: markerRange)
+        let replacement = current.lowercased().contains("x") ? "[ ]" : "[x]"
+        if shouldChangeText(in: markerRange, replacementString: replacement) {
+          replaceCharacters(in: markerRange, with: replacement)
+        }
+        return
+      }
+      super.touchesBegan(touches, with: event)
+    }
   }
 #else
   import AppKit
@@ -85,6 +121,28 @@
     // Always paste as plain text to preserve markdown source characters.
     override func paste(_ sender: Any?) {
       pasteAsPlainText(sender)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+      let localPoint = convert(event.locationInWindow, from: nil)
+      guard let lm = layoutManager, let tc = textContainer else {
+        super.mouseDown(with: event)
+        return
+      }
+      let charIndex = lm.characterIndex(
+        for: localPoint, in: tc,
+        fractionOfDistanceBetweenInsertionPoints: nil)
+      if charIndex < string.utf16.count,
+         let markerRange = gfmCheckboxNSRange(containing: charIndex, in: string) {
+        let current = (string as NSString).substring(with: markerRange)
+        let replacement = current.lowercased().contains("x") ? "[ ]" : "[x]"
+        if shouldChangeText(in: markerRange, replacementString: replacement) {
+          replaceCharacters(in: markerRange, with: replacement)
+          didChangeText()
+        }
+        return
+      }
+      super.mouseDown(with: event)
     }
 
     var cursorRectsEnabled: Bool = true
