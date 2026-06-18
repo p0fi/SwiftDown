@@ -203,10 +203,9 @@ public struct Theme: @unchecked Sendable {
   static func applyMarkdown(markdown: MarkdownNode, with theme: Theme) -> [NSAttributedString.Key:
     Any] {
     switch markdown.type {
-    case .checkboxUnchecked:
-      return [.foregroundColor: UniversalColor.dimLabel]
-    case .checkboxChecked:
-      return [.foregroundColor: UniversalColor.dimLabel]
+    case .checkboxUnchecked, .checkboxChecked:
+      // Hide the raw [ ] / [x] characters — the custom draw pass renders SF symbols instead.
+      return [.foregroundColor: UniversalColor.clear]
     case .checkboxCheckedLine:
       return [
         .strikethroughStyle: NSUnderlineStyle.single.rawValue,

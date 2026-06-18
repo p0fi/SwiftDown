@@ -89,6 +89,32 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
       }
       super.touchesBegan(touches, with: event)
     }
+
+    public override func draw(_ rect: CGRect) {
+      super.draw(rect)
+      guard let storage = textStorage as? Storage else { return }
+      let inset = textContainerInset
+      for (range, isChecked) in storage.checkboxRanges {
+        guard range.location + range.length <= storage.length else { continue }
+        let glyphRange = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        guard glyphRange.length > 0 else { continue }
+        var boundingRect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: textContainer)
+        boundingRect = boundingRect.offsetBy(dx: inset.left, dy: inset.top)
+        guard boundingRect.intersects(rect) else { continue }
+        let symbolName = isChecked ? "checkmark.circle.fill" : "circle"
+        let symbolSize = min(boundingRect.height, boundingRect.width) * 0.85
+        let config = UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular)
+        guard let raw = UIImage(systemName: symbolName, withConfiguration: config) else { continue }
+        let tint: UIColor = isChecked ? .systemBlue : .secondaryLabel
+        let image = raw.withTintColor(tint, renderingMode: .alwaysOriginal)
+        let sz = image.size
+        let drawRect = CGRect(
+          x: boundingRect.minX + (boundingRect.width  - sz.width)  / 2,
+          y: boundingRect.minY + (boundingRect.height - sz.height) / 2,
+          width: sz.width, height: sz.height)
+        image.draw(in: drawRect)
+      }
+    }
   }
 #else
   import AppKit
@@ -170,6 +196,36 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
       for area in savedCursorTrackingAreas { addTrackingArea(area) }
       savedCursorTrackingAreas = []
     }
+
+    override func draw(_ dirtyRect: NSRect) {
+      super.draw(dirtyRect)
+      guard let lm = layoutManager,
+            let tc = textContainer,
+            let storage = textStorage as? Storage else { return }
+      let inset = textContainerInset
+      for (range, isChecked) in storage.checkboxRanges {
+        guard range.location + range.length <= storage.length else { continue }
+        let glyphRange = lm.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        guard glyphRange.length > 0 else { continue }
+        let boundingRect = lm.boundingRect(forGlyphRange: glyphRange, in: tc)
+        guard !boundingRect.isEmpty else { continue }
+        let targetRect = boundingRect.offsetBy(dx: inset.width, dy: inset.height)
+        guard targetRect.intersects(dirtyRect) else { continue }
+        let symbolName = isChecked ? "checkmark.circle.fill" : "circle"
+        let symbolSize = min(targetRect.height, targetRect.width) * 0.85
+        let tint: NSColor = isChecked ? .controlAccentColor : .secondaryLabelColor
+        let config = NSImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular)
+          .applying(NSImage.SymbolConfiguration(hierarchicalColor: tint))
+        guard let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil)?
+          .withSymbolConfiguration(config) else { continue }
+        let sz = image.size
+        let drawRect = NSRect(
+          x: targetRect.minX + (targetRect.width  - sz.width)  / 2,
+          y: targetRect.minY + (targetRect.height - sz.height) / 2,
+          width: sz.width, height: sz.height)
+        image.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1)
+      }
+    }
   }
 
   // MARK: - SwiftDown macOS
@@ -183,11 +239,11 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
     var theme: Theme
     private var isEditable: Bool
     private var insetsSize: CGFloat
+    private var scrollEnabled: Bool
+    private var didSetupSubviews = false
 
     weak var delegate: NSTextViewDelegate? {
-      didSet {
-        textView.delegate = delegate
-      }
+      didSet { textView.delegate = delegate }
     }
 
     let engine = MarkdownEngine()
@@ -206,76 +262,65 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
       didSet {
         textView.cursorRectsEnabled = cursorRectsEnabled
         window?.invalidateCursorRects(for: textView)
-        if cursorRectsEnabled {
-          textView.restoreCursorTrackingAreas()
-        } else {
-          textView.stripCursorTrackingAreas()
-        }
+        if cursorRectsEnabled { textView.restoreCursorTrackingAreas() }
+        else { textView.stripCursorTrackingAreas() }
       }
     }
 
     var selectedRanges: [NSValue] {
-      get {
-        textView.selectedRanges
-      }
-      set(value) {
-        textView.selectedRanges = value
-      }
+      get { textView.selectedRanges }
+      set(value) { textView.selectedRanges = value }
     }
 
-    // MARK: - ScrollView setup
+    // MARK: - ScrollView (scroll mode only)
     private lazy var scrollView: NSScrollView = {
-      let scrollView = NSScrollView()
-      scrollView.drawsBackground = true
-      scrollView.borderType = .noBorder
-      scrollView.hasVerticalScroller = true
-      scrollView.hasHorizontalRuler = false
-      scrollView.autoresizingMask = [.width, .height]
-      scrollView.translatesAutoresizingMaskIntoConstraints = false
-      scrollView.autohidesScrollers = true
-      scrollView.borderType = .noBorder
-      scrollView.verticalScroller = TransparentBackgroundScroller()
-      return scrollView
+      let sv = NSScrollView()
+      sv.drawsBackground = true
+      sv.borderType = .noBorder
+      sv.hasVerticalScroller = true
+      sv.hasHorizontalRuler = false
+      sv.autoresizingMask = [.width, .height]
+      sv.translatesAutoresizingMaskIntoConstraints = false
+      sv.autohidesScrollers = true
+      sv.verticalScroller = TransparentBackgroundScroller()
+      return sv
     }()
 
-    // MARK: - TextView setup
+    // MARK: - TextView
     private lazy var textView: CustomTextView = {
-      let contentSize = scrollView.contentSize
-      let textView = CustomTextView(frame: scrollView.frame, theme: theme)
-      textView.delegate = self.delegate
-      textView.string = text
-      textView.storage.markdowner = { self.engine.render($0, offset: $1) }
-      textView.storage.applyMarkdown = { m in Theme.applyMarkdown(markdown: m, with: self.theme) }
-      textView.storage.applyBody = { Theme.applyBody(with: self.theme) }
-      textView.storage.theme = theme
-      textView.autoresizingMask = .width
-      textView.drawsBackground = true
-      textView.isEditable = self.isEditable
-      textView.isHorizontallyResizable = false
-      textView.isVerticallyResizable = true
-      textView.maxSize = NSSize(
-        width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-      textView.minSize = NSSize(width: 0, height: contentSize.height)
-      textView.textContainerInset = NSSize(width: self.insetsSize, height: self.insetsSize)
-      textView.allowsUndo = true
-      textView.allowsDocumentBackgroundColorChange = true
-      textView.backgroundColor = theme.backgroundColor
-      textView.insertionPointColor = theme.cursorColor
-      textView.textColor = theme.tintColor
+      let initialFrame = scrollEnabled ? scrollView.frame : .zero
+      let tv = CustomTextView(frame: initialFrame, theme: theme)
+      tv.delegate = self.delegate
+      tv.string = text
+      tv.storage.markdowner = { self.engine.render($0, offset: $1) }
+      tv.storage.applyMarkdown = { m in Theme.applyMarkdown(markdown: m, with: self.theme) }
+      tv.storage.applyBody = { Theme.applyBody(with: self.theme) }
+      tv.storage.theme = theme
+      tv.autoresizingMask = .width
+      tv.drawsBackground = true
+      tv.isEditable = self.isEditable
+      tv.isHorizontallyResizable = false
+      tv.isVerticallyResizable = true
+      tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+      tv.minSize = NSSize(width: 0, height: scrollEnabled ? scrollView.contentSize.height : 0)
+      tv.textContainerInset = NSSize(width: self.insetsSize, height: self.insetsSize)
+      tv.allowsUndo = true
+      tv.allowsDocumentBackgroundColorChange = true
+      tv.backgroundColor = theme.backgroundColor
+      tv.insertionPointColor = theme.cursorColor
+      tv.textColor = theme.tintColor
       if let bodyAttrs = theme.styles[.body]?.attributes {
-        textView.typingAttributes = bodyAttrs
+        tv.typingAttributes = bodyAttrs
       }
-      return textView
+      return tv
     }()
 
-    init(
-      theme: Theme, isEditable: Bool, insetsSize: CGFloat = 0
-    ) {
+    init(theme: Theme, isEditable: Bool, insetsSize: CGFloat = 0, scrollEnabled: Bool = true) {
       self.isEditable = isEditable
       self.text = ""
       self.theme = theme
       self.insetsSize = insetsSize
-
+      self.scrollEnabled = scrollEnabled
       super.init(frame: .zero)
     }
 
@@ -285,27 +330,46 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
 
     public override func viewWillDraw() {
       super.viewWillDraw()
-
-      setupScrollViewConstraints()
+      guard !didSetupSubviews else { return }
+      didSetupSubviews = true
+      setupSubviews()
       setupTextView()
     }
 
-    func setupScrollViewConstraints() {
-      scrollView.translatesAutoresizingMaskIntoConstraints = false
+    private func setupSubviews() {
+      if scrollEnabled {
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scrollView)
+        NSLayoutConstraint.activate([
+          scrollView.topAnchor.constraint(equalTo: topAnchor),
+          scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+          scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+          scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+        ])
+      } else {
+        textView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(textView)
+        NSLayoutConstraint.activate([
+          textView.topAnchor.constraint(equalTo: topAnchor),
+          textView.trailingAnchor.constraint(equalTo: trailingAnchor),
+          textView.bottomAnchor.constraint(equalTo: bottomAnchor),
+          textView.leadingAnchor.constraint(equalTo: leadingAnchor),
+        ])
+        NotificationCenter.default.addObserver(
+          self, selector: #selector(onTextChange),
+          name: NSText.didChangeNotification, object: textView)
+      }
+    }
 
-      addSubview(scrollView)
-
-      NSLayoutConstraint.activate([
-        scrollView.topAnchor.constraint(equalTo: topAnchor),
-        scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-        scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
-        scrollView.leadingAnchor.constraint(equalTo: leadingAnchor)
-      ])
+    @objc private func onTextChange() {
+      invalidateIntrinsicContentSize()
     }
 
     @MainActor
     func setupTextView() {
-      scrollView.documentView = textView
+      if scrollEnabled {
+        scrollView.documentView = textView
+      }
       highlighter = SwiftDownHighlighter(textView: textView)
     }
 
@@ -313,6 +377,20 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
     func applyStyles() {
       assert(highlighter != nil)
       highlighter.applyStyles()
+    }
+
+    // Height of the laid-out text content — used when scroll is disabled.
+    var contentHeight: CGFloat {
+      guard let lm = textView.layoutManager, let tc = textView.textContainer else { return 20 }
+      lm.ensureLayout(for: tc)
+      let used = lm.usedRect(for: tc)
+      let insets = textView.textContainerInset
+      return max(used.height + insets.height * 2, 20)
+    }
+
+    public override var intrinsicContentSize: NSSize {
+      guard !scrollEnabled else { return super.intrinsicContentSize }
+      return NSSize(width: NSView.noIntrinsicMetric, height: contentHeight)
     }
   }
 #endif

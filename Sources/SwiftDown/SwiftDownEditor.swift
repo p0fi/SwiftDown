@@ -26,6 +26,7 @@ public struct SwiftDownEditor: UIViewRepresentable {
     private(set) var keyboardType: UIKeyboardType = .default
     private(set) var hasKeyboardToolbar: Bool = true
     private(set) var textAlignment: TextAlignment = .leading
+    private(set) var scrollEnabled: Bool = true
 
     public var onTextChange: (String) -> Void = { _ in }
     public var onSelectionChange: (NSRange) -> Void = { _ in }
@@ -48,7 +49,7 @@ public struct SwiftDownEditor: UIViewRepresentable {
       swiftDown.storage.applyBody = { Theme.applyBody(with: self.theme) }
       swiftDown.delegate = context.coordinator
       swiftDown.isEditable = isEditable
-      swiftDown.isScrollEnabled = true
+      swiftDown.isScrollEnabled = scrollEnabled
       swiftDown.keyboardType = keyboardType
       swiftDown.hasKeyboardToolbar = hasKeyboardToolbar
       swiftDown.autocapitalizationType = autocapitalizationType
@@ -83,6 +84,14 @@ public struct SwiftDownEditor: UIViewRepresentable {
   }
 
   // MARK: - SwiftDownEditor iOS Coordinator
+  extension SwiftDownEditor {
+    public func sizeThatFits(_ proposal: ProposedViewSize, uiView: SwiftDown, context: Context) -> CGSize? {
+      guard !scrollEnabled else { return nil }
+      let width = proposal.width ?? uiView.frame.width
+      return uiView.sizeThatFits(CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
+    }
+  }
+
   extension SwiftDownEditor {
     public class Coordinator: NSObject, UITextViewDelegate {
       var cancellable: Cancellable?
@@ -138,6 +147,12 @@ public struct SwiftDownEditor: UIViewRepresentable {
       editor.hasKeyboardToolbar = hasKeyboardToolbar
       return editor
     }
+
+    public func scrollEnabled(_ enabled: Bool) -> Self {
+      var editor = self
+      editor.scrollEnabled = enabled
+      return editor
+    }
   }
 #else
   // MARK: - SwiftDownEditor macOS
@@ -153,6 +168,7 @@ public struct SwiftDownEditor: UIViewRepresentable {
     private(set) var theme: Theme = Theme.BuiltIn.defaultDark.theme()
     private(set) var insetsSize: CGFloat = 0
     private(set) var cursorRectsEnabled: Bool = true
+    private(set) var scrollEnabled: Bool = true
 
     public var onTextChange: (String) -> Void = { _ in }
     public var onSelectionChange: (NSRange) -> Void = { _ in }
@@ -167,8 +183,14 @@ public struct SwiftDownEditor: UIViewRepresentable {
       self.onSelectionChange = onSelectionChange
     }
 
+    public func sizeThatFits(_ proposal: ProposedViewSize, nsView: SwiftDown, context: Context) -> CGSize? {
+      guard !scrollEnabled else { return nil }
+      let height = nsView.contentHeight
+      return CGSize(width: proposal.width ?? 200, height: height)
+    }
+
     public func makeNSView(context: Context) -> SwiftDown {
-      let swiftDown = SwiftDown(theme: theme, isEditable: isEditable, insetsSize: insetsSize)
+      let swiftDown = SwiftDown(theme: theme, isEditable: isEditable, insetsSize: insetsSize, scrollEnabled: scrollEnabled)
       swiftDown.delegate = context.coordinator
       Task { @MainActor in
         swiftDown.setupTextView()
@@ -242,6 +264,12 @@ extension SwiftDownEditor {
   public func cursorRectsEnabled(_ enabled: Bool) -> Self {
     var editor = self
     editor.cursorRectsEnabled = enabled
+    return editor
+  }
+
+  public func scrollEnabled(_ enabled: Bool) -> Self {
+    var editor = self
+    editor.scrollEnabled = enabled
     return editor
   }
   #endif

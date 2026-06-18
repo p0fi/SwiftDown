@@ -31,6 +31,10 @@ public class Storage: NSTextStorage {
   var cancellables = Set<AnyCancellable>()
   let subj = PassthroughSubject<EditedText, Never>()
 
+  /// Current positions of all GFM task-list checkbox markers in the document.
+  /// Rebuilt on every style pass so click/draw handlers always have accurate ranges.
+  public private(set) var checkboxRanges: [(range: NSRange, isChecked: Bool)] = []
+
   var backingStore = NSTextStorage()
 
   override public var string: String {
@@ -133,6 +137,17 @@ public class Storage: NSTextStorage {
       mergeInlineStyle(applyMarkdown(node), range: node.range)
     }
     self.edited(.editedAttributes, range: paragraphNSRange, changeInLength: 0)
+
+    // Rebuild all checkbox ranges from the full document so draw/click handlers
+    // always have accurate positions even after edits in other paragraphs.
+    let fullNodes = markdowner(self.string, 0)
+    checkboxRanges = fullNodes.compactMap { node in
+      switch node.type {
+      case .checkboxUnchecked: return (range: node.range, isChecked: false)
+      case .checkboxChecked:   return (range: node.range, isChecked: true)
+      default: return nil
+      }
+    }
   }
 
   private func mergeInlineStyle(_ attrs: [NSAttributedString.Key: Any], range: NSRange) {
