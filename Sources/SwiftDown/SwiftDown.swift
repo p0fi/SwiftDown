@@ -127,6 +127,9 @@ func parseListLine(_ line: String) -> (indent: String, marker: String, content: 
     public override func draw(_ rect: CGRect) {
       super.draw(rect)
       guard let storage = textStorage as? Storage else { return }
+      let bodyAttrs = storage.applyBody()
+      let fontSize = (bodyAttrs[.font] as? UIFont)?.pointSize ?? UIFont.labelFontSize
+      let symbolSize = fontSize * 1.3
       let inset = textContainerInset
       for (range, isChecked) in storage.checkboxRanges {
         guard range.location + range.length <= storage.length else { continue }
@@ -136,7 +139,6 @@ func parseListLine(_ line: String) -> (indent: String, marker: String, content: 
         boundingRect = boundingRect.offsetBy(dx: inset.left, dy: inset.top)
         guard boundingRect.intersects(rect) else { continue }
         let symbolName = isChecked ? "checkmark.square.fill" : "square"
-        let symbolSize = min(boundingRect.height, boundingRect.width) * 0.9
         let config = UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular)
         guard let raw = UIImage(systemName: symbolName, withConfiguration: config) else { continue }
         let tint: UIColor = isChecked ? .systemBlue : .secondaryLabel
@@ -297,6 +299,9 @@ func parseListLine(_ line: String) -> (indent: String, marker: String, content: 
       guard let lm = layoutManager,
             let tc = textContainer,
             let storage = textStorage as? Storage else { return }
+      let bodyAttrs = storage.applyBody()
+      let fontSize = (bodyAttrs[.font] as? NSFont)?.pointSize ?? NSFont.systemFontSize
+      let symbolSize = fontSize * 1.3
       let inset = textContainerInset
       for (range, isChecked) in storage.checkboxRanges {
         guard range.location + range.length <= storage.length else { continue }
@@ -307,7 +312,6 @@ func parseListLine(_ line: String) -> (indent: String, marker: String, content: 
         let targetRect = boundingRect.offsetBy(dx: inset.width, dy: inset.height)
         guard targetRect.intersects(dirtyRect) else { continue }
         let symbolName = isChecked ? "checkmark.square.fill" : "square"
-        let symbolSize = min(targetRect.height, targetRect.width) * 0.9
         let tint: NSColor = isChecked ? .controlAccentColor : .secondaryLabelColor
         let config = NSImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular)
           .applying(NSImage.SymbolConfiguration(hierarchicalColor: tint))
@@ -318,8 +322,8 @@ func parseListLine(_ line: String) -> (indent: String, marker: String, content: 
           x: targetRect.minX + (targetRect.width  - sz.width)  / 2,
           y: targetRect.minY + (targetRect.height - sz.height) / 2,
           width: sz.width, height: sz.height)
-        // NSTextView is flipped (y goes downward). Use an explicit CTM flip so the
-        // SF symbol is drawn right-side up regardless of the view's flip state.
+        // NSTextView is flipped (y downward). Un-flip the CTM so the SF symbol
+        // renders right-side up regardless of the view's flip state.
         if let ctx = NSGraphicsContext.current?.cgContext {
           ctx.saveGState()
           ctx.translateBy(x: drawRect.minX, y: drawRect.maxY)

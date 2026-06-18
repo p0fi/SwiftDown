@@ -119,7 +119,8 @@ public class Storage: NSTextStorage {
     // Apply block-level styles (headings, quotes, etc.) first, then inline styles (bold, italic)
     // so that inline traits merge into the block-level font instead of replacing it.
     let blockTypes: Set<MarkdownNode.MarkdownType> = [
-      .header1, .header2, .header3, .header4, .header5, .header6, .quote, .codeBlock, .list
+      .header1, .header2, .header3, .header4, .header5, .header6, .quote, .codeBlock, .list,
+      .checkboxCheckedLine, .checkboxLine,
     ]
     let inlineTypes: Set<MarkdownNode.MarkdownType> = [.bold, .italic]
 

@@ -40,6 +40,8 @@ public struct MarkdownNode: Equatable {
     case checkboxUnchecked   // the [ ] marker
     case checkboxChecked     // the [x] marker
     case checkboxCheckedLine // full line of a checked item (strikethrough)
+    case checkboxLine        // full line of any checkbox item (paragraph style / line height)
+    case checkboxItemPrefix  // the `- ` bullet prefix before the [ ] marker (hidden)
 
     var rawValue: Int {
       switch self {
@@ -61,6 +63,8 @@ public struct MarkdownNode: Equatable {
       case .checkboxUnchecked: return 22
       case .checkboxChecked: return 23
       case .checkboxCheckedLine: return 24
+      case .checkboxLine: return 25
+      case .checkboxItemPrefix: return 26
       }
     }
 
@@ -79,6 +83,8 @@ public struct MarkdownNode: Equatable {
       case 22: return MarkdownType.checkboxUnchecked
       case 23: return MarkdownType.checkboxChecked
       case 24: return MarkdownType.checkboxCheckedLine
+      case 25: return MarkdownType.checkboxLine
+      case 26: return MarkdownType.checkboxItemPrefix
       default: return nil
       }
     }

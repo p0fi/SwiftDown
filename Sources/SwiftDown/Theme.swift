@@ -203,14 +203,26 @@ public struct Theme: @unchecked Sendable {
   static func applyMarkdown(markdown: MarkdownNode, with theme: Theme) -> [NSAttributedString.Key:
     Any] {
     switch markdown.type {
-    case .checkboxUnchecked, .checkboxChecked:
-      // Hide the raw [ ] / [x] characters — the custom draw pass renders SF symbols instead.
+    case .checkboxUnchecked, .checkboxChecked, .checkboxItemPrefix:
+      // Hide raw characters — custom draw renders SF symbols, bullet prefix is suppressed.
       return [.foregroundColor: UniversalColor.clear]
     case .checkboxCheckedLine:
       return [
         .strikethroughStyle: NSUnderlineStyle.single.rawValue,
         .foregroundColor: UniversalColor.veryDimLabel
       ]
+    case .checkboxLine:
+      // Enlarge line height so the bigger SF symbol has room to render without clipping.
+      let ps = NSMutableParagraphStyle()
+      #if os(iOS)
+      let fontSize = (theme.styles[.body]?.attributes[.font] as? UIFont)?.pointSize ?? UIFont.labelFontSize
+      #else
+      let fontSize = (theme.styles[.body]?.attributes[.font] as? NSFont)?.pointSize ?? NSFont.systemFontSize
+      #endif
+      let h = fontSize * 1.9
+      ps.minimumLineHeight = h
+      ps.maximumLineHeight = h
+      return [.paragraphStyle: ps]
     default:
       guard let attributes = theme.styles[markdown.type]?.attributes else { return [:] }
       return attributes

@@ -44,8 +44,17 @@ public class MarkdownEngine {
         if isChecked {
           nodes.append(MarkdownNode(range: range, type: .checkboxCheckedLine))
         }
+        nodes.append(MarkdownNode(range: range, type: .checkboxLine))
       }
-      if let markerRange = checkboxMarkerRange(for: listItem, offset: offset) {
+      if let markerRange = checkboxMarkerRange(for: listItem, offset: offset),
+         let listRange  = nsRange(for: markup, offset: offset) {
+        // Hide the `- ` bullet prefix (everything before the `[` character)
+        let prefixLen = markerRange.location - listRange.location
+        if prefixLen > 0 {
+          nodes.append(MarkdownNode(
+            range: NSRange(location: listRange.location, length: prefixLen),
+            type: .checkboxItemPrefix))
+        }
         nodes.append(MarkdownNode(range: markerRange, type: isChecked ? .checkboxChecked : .checkboxUnchecked))
       }
       // Recurse for inline styles (bold/italic within the list item text)
