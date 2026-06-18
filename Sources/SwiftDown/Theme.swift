@@ -53,6 +53,59 @@ public struct Theme: @unchecked Sendable {
     }
   }
 
+  /// A theme built from system-adaptive colors and fonts — works in both light and dark mode
+  /// without loading a JSON theme file.
+  public static func systemAdaptive() -> Theme {
+    var t = Theme()
+    t.backgroundColor = .clear
+
+    #if os(iOS)
+    let base: CGFloat = UIFont.labelFontSize
+    let label: UIColor = .label
+    let secondary: UIColor = .secondaryLabel
+    let body   = UIFont.systemFont(ofSize: base)
+    let bold   = UIFont.boldSystemFont(ofSize: base)
+    let italic = UIFont.italicSystemFont(ofSize: base)
+    let mono   = UIFont.monospacedSystemFont(ofSize: base, weight: .regular)
+    t.tintColor    = .label
+    t.cursorColor  = .systemBlue
+    #else
+    let base: CGFloat = NSFont.systemFontSize
+    let label: NSColor = .labelColor
+    let secondary: NSColor = .secondaryLabelColor
+    let body  = NSFont.systemFont(ofSize: base)
+    let bold  = NSFont.boldSystemFont(ofSize: base)
+    let iDesc = NSFont.systemFont(ofSize: base).fontDescriptor.withSymbolicTraits(.italic)
+    let italic = NSFont(descriptor: iDesc, size: base) ?? NSFont.systemFont(ofSize: base)
+    let mono  = NSFont.monospacedSystemFont(ofSize: base, weight: .regular)
+    t.tintColor   = .labelColor
+    t.cursorColor = .controlAccentColor
+    #endif
+
+    t.styles[.body]      = Style(attributes: [.foregroundColor: label, .font: body])
+    t.styles[.bold]      = Style(attributes: [.font: bold])
+    t.styles[.italic]    = Style(attributes: [.font: italic])
+    t.styles[.code]      = Style(attributes: [.font: mono, .foregroundColor: secondary])
+    t.styles[.codeBlock] = Style(attributes: [.font: mono, .foregroundColor: secondary])
+    t.styles[.quote]     = Style(attributes: [.foregroundColor: secondary])
+    t.styles[.list]      = Style(attributes: [.foregroundColor: label])
+    t.styles[.link]      = Style(attributes: [.foregroundColor: secondary])
+
+    let h: [(MarkdownNode.MarkdownType, CGFloat)] = [
+      (.header1, base * 1.7), (.header2, base * 1.4), (.header3, base * 1.2),
+      (.header4, base * 1.1), (.header5, base), (.header6, base),
+    ]
+    for (type, size) in h {
+      #if os(iOS)
+      t.styles[type] = Style(attributes: [.font: UIFont.boldSystemFont(ofSize: size), .foregroundColor: label])
+      #else
+      t.styles[type] = Style(attributes: [.font: NSFont.boldSystemFont(ofSize: size), .foregroundColor: label])
+      #endif
+    }
+
+    return t
+  }
+
   mutating func configure(_ data: [String: AnyObject]) {
     data.forEach { key, value in
       switch ConfigProperty.from(rawValue: key) {
