@@ -101,7 +101,7 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
         var boundingRect = layoutManager.boundingRect(forGlyphRange: glyphRange, in: textContainer)
         boundingRect = boundingRect.offsetBy(dx: inset.left, dy: inset.top)
         guard boundingRect.intersects(rect) else { continue }
-        let symbolName = isChecked ? "checkmark.circle.fill" : "circle"
+        let symbolName = isChecked ? "checkmark.square.fill" : "square"
         let symbolSize = min(boundingRect.height, boundingRect.width) * 0.85
         let config = UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular)
         guard let raw = UIImage(systemName: symbolName, withConfiguration: config) else { continue }
@@ -211,7 +211,7 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
         guard !boundingRect.isEmpty else { continue }
         let targetRect = boundingRect.offsetBy(dx: inset.width, dy: inset.height)
         guard targetRect.intersects(dirtyRect) else { continue }
-        let symbolName = isChecked ? "checkmark.circle.fill" : "circle"
+        let symbolName = isChecked ? "checkmark.square.fill" : "square"
         let symbolSize = min(targetRect.height, targetRect.width) * 0.85
         let tint: NSColor = isChecked ? .controlAccentColor : .secondaryLabelColor
         let config = NSImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular)
