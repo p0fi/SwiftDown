@@ -103,7 +103,6 @@ public struct SwiftDownEditor: UIViewRepresentable {
 
       public func textViewDidChange(_ textView: UITextView) {
         guard textView.markedTextRange == nil else { return }
-
         DispatchQueue.main.async {
           self.parent.text = textView.text
         }
@@ -112,6 +111,31 @@ public struct SwiftDownEditor: UIViewRepresentable {
       public func textViewDidChangeSelection(_ textView: UITextView) {
         guard textView.markedTextRange == nil else { return }
         self.parent.onSelectionChange(textView.selectedRange)
+      }
+
+      public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        guard text == "\n" else { return true }
+        let ns = textView.text as NSString
+        let lineRange = ns.lineRange(for: NSRange(location: range.location, length: 0))
+        let line = ns.substring(with: lineRange)
+        let lineText = line.hasSuffix("\n") ? String(line.dropLast()) : line
+        guard let (indent, marker, content) = parseListLine(lineText) else { return true }
+
+        let markerPrefixLen = (indent as NSString).length
+        guard range.location - lineRange.location >= markerPrefixLen else { return true }
+
+        if content.trimmingCharacters(in: .whitespaces).isEmpty {
+          let exitRange = NSRange(location: lineRange.location + markerPrefixLen,
+                                  length: lineRange.length - markerPrefixLen)
+          DispatchQueue.main.async {
+            textView.selectedRange = exitRange
+            textView.insertText("\n")
+          }
+        } else {
+          let continuation = "\n\(indent)\(marker)"
+          DispatchQueue.main.async { textView.insertText(continuation) }
+        }
+        return false
       }
     }
   }

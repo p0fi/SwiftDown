@@ -7,9 +7,9 @@
 
 import Foundation
 
-/// Returns the NSRange of a GFM task-list checkbox marker (`[ ]` or `[x]`) that contains `charIndex`.
+/// Returns the NSRange of a GFM task-list checkbox marker (`[ ]` or `[x]`/`[X]`) that contains `charIndex`.
 private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) -> NSRange? {
-  let pattern = #"(?m)^[ \t]*[-*+] (\[[x ]\])"#
+  let pattern = #"(?m)^[ \t]*[-*+] (\[[xX ]\])"#
   guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
   let ns = string as NSString
   let fullRange = NSRange(location: 0, length: ns.length)
@@ -17,6 +17,40 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
     let markerRange = match.range(at: 1)
     guard markerRange.location != NSNotFound else { continue }
     if NSLocationInRange(charIndex, markerRange) { return markerRange }
+  }
+  return nil
+}
+
+/// Parses a single line as a GFM list item.
+/// Returns (indentation, continuation marker, content after the marker) or nil if not a list line.
+/// Marker is ready-to-use for a new continuation item (e.g. "- ", "- [ ] ", "3. ").
+func parseListLine(_ line: String) -> (indent: String, marker: String, content: String)? {
+  let patterns: [(String, (NSTextCheckingResult) -> String, Int)] = [
+    // Checkbox (must come before plain bullet so it takes priority)
+    (#"^(\s*)([-*+]) \[[xX ]\] ?(.*)"#,
+     { m in
+       let b = Range(m.range(at: 2), in: line).map { String(line[$0]) } ?? "-"
+       return "\(b) [ ] "
+     }, 3),
+    // Plain bullet
+    (#"^(\s*)([-*+]) (.*)"#,
+     { m in
+       let b = Range(m.range(at: 2), in: line).map { String(line[$0]) } ?? "-"
+       return "\(b) "
+     }, 3),
+    // Numbered list
+    (#"^(\s*)(\d+)\. (.*)"#,
+     { m in
+       let n = Range(m.range(at: 2), in: line).flatMap { Int(String(line[$0])) } ?? 1
+       return "\(n + 1). "
+     }, 3),
+  ]
+  for (pattern, markerBuilder, contentGroup) in patterns {
+    guard let regex = try? NSRegularExpression(pattern: pattern),
+          let m = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) else { continue }
+    let indent  = Range(m.range(at: 1), in: line).map { String(line[$0]) } ?? ""
+    let content = Range(m.range(at: contentGroup), in: line).map { String(line[$0]) } ?? ""
+    return (indent, markerBuilder(m), content)
   }
   return nil
 }
@@ -102,7 +136,7 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
         boundingRect = boundingRect.offsetBy(dx: inset.left, dy: inset.top)
         guard boundingRect.intersects(rect) else { continue }
         let symbolName = isChecked ? "checkmark.square.fill" : "square"
-        let symbolSize = min(boundingRect.height, boundingRect.width) * 0.85
+        let symbolSize = min(boundingRect.height, boundingRect.width) * 0.9
         let config = UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular)
         guard let raw = UIImage(systemName: symbolName, withConfiguration: config) else { continue }
         let tint: UIColor = isChecked ? .systemBlue : .secondaryLabel
@@ -197,6 +231,50 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
       savedCursorTrackingAreas = []
     }
 
+    // MARK: - List continuation
+
+    override func insertNewline(_ sender: Any?) {
+      let sel = selectedRange()
+      let ns = string as NSString
+      let lineRange = ns.lineRange(for: NSRange(location: sel.location, length: 0))
+      let line = ns.substring(with: lineRange)
+      let lineText = line.hasSuffix("\n") ? String(line.dropLast()) : line
+
+      guard let (indent, marker, content) = parseListLine(lineText) else {
+        super.insertNewline(sender)
+        return
+      }
+
+      // Only act when cursor is at or after the list marker prefix
+      let markerPrefixLen = (indent as NSString).length
+      guard sel.location - lineRange.location >= markerPrefixLen else {
+        super.insertNewline(sender)
+        return
+      }
+
+      if content.trimmingCharacters(in: .whitespaces).isEmpty {
+        // Empty item: exit list — replace the marker text with a plain newline
+        let exitRange = NSRange(location: lineRange.location + markerPrefixLen,
+                                length: lineRange.length - markerPrefixLen)
+        if shouldChangeText(in: exitRange, replacementString: "\n") {
+          replaceCharacters(in: exitRange, with: "\n")
+          didChangeText()
+          setSelectedRange(NSRange(location: lineRange.location + markerPrefixLen, length: 0))
+        }
+      } else {
+        // Non-empty item: insert continuation marker on the new line
+        let continuation = "\n\(indent)\(marker)"
+        let insertAt = NSRange(location: sel.location, length: 0)
+        if shouldChangeText(in: insertAt, replacementString: continuation) {
+          replaceCharacters(in: insertAt, with: continuation)
+          didChangeText()
+          setSelectedRange(NSRange(location: sel.location + (continuation as NSString).length, length: 0))
+        }
+      }
+    }
+
+    // MARK: - Checkbox overlay drawing
+
     override func draw(_ dirtyRect: NSRect) {
       super.draw(dirtyRect)
       guard let lm = layoutManager,
@@ -212,7 +290,7 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
         let targetRect = boundingRect.offsetBy(dx: inset.width, dy: inset.height)
         guard targetRect.intersects(dirtyRect) else { continue }
         let symbolName = isChecked ? "checkmark.square.fill" : "square"
-        let symbolSize = min(targetRect.height, targetRect.width) * 0.85
+        let symbolSize = min(targetRect.height, targetRect.width) * 0.9
         let tint: NSColor = isChecked ? .controlAccentColor : .secondaryLabelColor
         let config = NSImage.SymbolConfiguration(pointSize: symbolSize, weight: .regular)
           .applying(NSImage.SymbolConfiguration(hierarchicalColor: tint))
@@ -223,7 +301,17 @@ private func gfmCheckboxNSRange(containing charIndex: Int, in string: String) ->
           x: targetRect.minX + (targetRect.width  - sz.width)  / 2,
           y: targetRect.minY + (targetRect.height - sz.height) / 2,
           width: sz.width, height: sz.height)
-        image.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1)
+        // NSTextView is flipped (y goes downward). Use an explicit CTM flip so the
+        // SF symbol is drawn right-side up regardless of the view's flip state.
+        if let ctx = NSGraphicsContext.current?.cgContext {
+          ctx.saveGState()
+          ctx.translateBy(x: drawRect.minX, y: drawRect.maxY)
+          ctx.scaleBy(x: 1, y: -1)
+          let localRect = CGRect(x: 0, y: 0, width: drawRect.width, height: drawRect.height)
+          image.draw(in: localRect, from: .zero, operation: .sourceOver, fraction: 1,
+                     respectFlipped: false, hints: nil)
+          ctx.restoreGState()
+        }
       }
     }
   }
