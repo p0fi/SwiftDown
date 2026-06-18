@@ -211,6 +211,23 @@ func parseListLine(_ line: String) -> (indent: String, marker: String, content: 
     override func resetCursorRects() {
       guard cursorRectsEnabled else { return }
       super.resetCursorRects()
+      guard let lm = layoutManager,
+            let tc = textContainer,
+            let storage = textStorage as? Storage else { return }
+      let inset = textContainerInset
+      for (range, _) in storage.checkboxRanges {
+        guard range.location + range.length <= storage.length else { continue }
+        let glyphRange = lm.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        guard glyphRange.length > 0 else { continue }
+        let bounds = lm.boundingRect(forGlyphRange: glyphRange, in: tc)
+        guard !bounds.isEmpty else { continue }
+        addCursorRect(bounds.offsetBy(dx: inset.width, dy: inset.height), cursor: .pointingHand)
+      }
+    }
+
+    override func didChangeText() {
+      super.didChangeText()
+      window?.invalidateCursorRects(for: self)
     }
 
     override func updateTrackingAreas() {
