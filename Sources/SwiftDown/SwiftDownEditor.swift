@@ -59,7 +59,8 @@ public struct SwiftDownEditor: UIViewRepresentable {
       swiftDown.backgroundColor = theme.backgroundColor
       swiftDown.tintColor = theme.tintColor
       swiftDown.textColor = theme.tintColor
-      swiftDown.text = text
+      let fontSize = (theme.styles[.body]?.attributes[.font] as? UIFont)?.pointSize ?? UIFont.labelFontSize
+      swiftDown.attributedText = markdownToDisplay(text, fontSize: fontSize)
 
       return swiftDown
     }
@@ -71,10 +72,14 @@ public struct SwiftDownEditor: UIViewRepresentable {
       .autoconnect()
       .first()
       .sink { _ in
+        let fontSize = (self.theme.styles[.body]?.attributes[.font] as? UIFont)?.pointSize ?? UIFont.labelFontSize
+        let displayAttrStr = markdownToDisplay(self.text, fontSize: fontSize)
+        guard uiView.text != displayAttrStr.string else { return }
         let selectedRange = uiView.selectedRange
-        uiView.text = text
-        uiView.highlighter?.applyStyles()
-        uiView.selectedRange = selectedRange
+        uiView.attributedText = displayAttrStr
+        let newLen = displayAttrStr.string.utf16.count
+        let loc = min(selectedRange.location, newLen)
+        uiView.selectedRange = NSRange(location: loc, length: min(selectedRange.length, newLen - loc))
       }
   }
 
@@ -104,7 +109,7 @@ public struct SwiftDownEditor: UIViewRepresentable {
       public func textViewDidChange(_ textView: UITextView) {
         guard textView.markedTextRange == nil else { return }
         DispatchQueue.main.async {
-          self.parent.text = textView.text
+          self.parent.text = displayToMarkdown(textView.attributedText)
         }
       }
 
@@ -114,11 +119,70 @@ public struct SwiftDownEditor: UIViewRepresentable {
       }
 
       public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+        // Intercept space after a lone bullet marker (- * +) at line start → inline attachment
+        if text == " ", range.length == 0 {
+          let ns = textView.text as NSString
+          let lineStart = ns.lineRange(for: NSRange(location: range.location, length: 0)).location
+          if range.location > lineStart {
+            let beforeCursor = ns.substring(with: NSRange(location: lineStart,
+                                                          length: range.location - lineStart))
+            let trimmed = beforeCursor.drop(while: { $0 == " " || $0 == "\t" })
+            if trimmed == "-" || trimmed == "*" || trimmed == "+" {
+              let markerPos = lineStart + (beforeCursor as NSString).length - 1
+              let fontSize = (textView.textStorage as? Storage)?.bodyFontSize ?? UIFont.labelFontSize
+              let attachAttrStr = NSAttributedString(attachment: BulletAttachment(fontSize: fontSize))
+              DispatchQueue.main.async {
+                let storage = textView.textStorage
+                storage.beginEditing()
+                (storage as NSMutableAttributedString).replaceCharacters(
+                  in: NSRange(location: markerPos, length: 1), with: attachAttrStr)
+                storage.endEditing()
+                textView.selectedRange = NSRange(location: markerPos + 1, length: 0)
+              }
+              return false
+            }
+          }
+        }
         guard text == "\n" else { return true }
         let ns = textView.text as NSString
         let lineRange = ns.lineRange(for: NSRange(location: range.location, length: 0))
         let line = ns.substring(with: lineRange)
         let lineText = line.hasSuffix("\n") ? String(line.dropLast()) : line
+
+        // Attachment display line (checkbox or bullet): \u{FFFC} after optional indent
+        if let (indent, content) = parseCheckboxDisplayLine(lineText) {
+          let indentLen = (indent as NSString).length
+          guard range.location - lineRange.location >= indentLen + 1 else { return true }
+          let attachPos = lineRange.location + indentLen
+          let isBullet = attachPos < textView.textStorage.length &&
+            textView.textStorage.attribute(.attachment, at: attachPos, effectiveRange: nil) is BulletAttachment
+          if content.trimmingCharacters(in: .whitespaces).isEmpty {
+            let exitRange = NSRange(location: lineRange.location + indentLen,
+                                    length: lineRange.length - indentLen)
+            DispatchQueue.main.async {
+              textView.selectedRange = exitRange
+              textView.insertText("\n")
+            }
+          } else {
+            let fontSize = (textView.textStorage as? Storage)?.bodyFontSize ?? UIFont.labelFontSize
+            let newAttachment: NSTextAttachment = isBullet
+              ? BulletAttachment(fontSize: fontSize)
+              : CheckboxAttachment(isChecked: false, fontSize: fontSize)
+            let attrStr = NSMutableAttributedString(string: "\n\(indent)")
+            attrStr.append(NSAttributedString(attachment: newAttachment))
+            if !isBullet { attrStr.append(NSAttributedString(string: " ")) }
+            DispatchQueue.main.async {
+              let storage = textView.textStorage
+              storage.beginEditing()
+              (storage as NSMutableAttributedString).replaceCharacters(
+                in: NSRange(location: range.location, length: range.length), with: attrStr)
+              storage.endEditing()
+              textView.selectedRange = NSRange(location: range.location + attrStr.length, length: 0)
+            }
+          }
+          return false
+        }
+
         guard let (indent, marker, content) = parseListLine(lineText) else { return true }
 
         let markerPrefixLen = (indent as NSString).length
@@ -219,16 +283,24 @@ public struct SwiftDownEditor: UIViewRepresentable {
       Task { @MainActor in
         swiftDown.setupTextView()
       }
-      swiftDown.text = text
+      let fontSize = (theme.styles[.body]?.attributes[.font] as? NSFont)?.pointSize ?? NSFont.systemFontSize
+      swiftDown.attributedText = markdownToDisplay(text, fontSize: fontSize)
       return swiftDown
     }
 
     public func updateNSView(_ nsView: SwiftDown, context: Context) {
       nsView.cursorRectsEnabled = cursorRectsEnabled
-      guard nsView.text != text else { return }
+      let fontSize = (theme.styles[.body]?.attributes[.font] as? NSFont)?.pointSize ?? NSFont.systemFontSize
+      let displayAttrStr = markdownToDisplay(text, fontSize: fontSize)
+      guard nsView.attributedText.string != displayAttrStr.string else { return }
       let selectedRanges = nsView.selectedRanges
-      nsView.text = text
-      nsView.selectedRanges = selectedRanges
+      nsView.attributedText = displayAttrStr
+      let newLen = displayAttrStr.string.utf16.count
+      nsView.selectedRanges = selectedRanges.map { v -> NSValue in
+        let r = v.rangeValue
+        let loc = min(r.location, newLen)
+        return NSValue(range: NSRange(location: loc, length: min(r.length, newLen - loc)))
+      }
     }
 
     public func makeCoordinator() -> Coordinator {
@@ -247,11 +319,8 @@ public struct SwiftDownEditor: UIViewRepresentable {
       }
 
       public func textDidChange(_ notification: Notification) {
-        guard let textView = notification.object as? NSTextView else {
-          return
-        }
-
-        self.parent.text = textView.string
+        guard let textView = notification.object as? NSTextView else { return }
+        self.parent.text = displayToMarkdown(textView.attributedString())
       }
 
       public func textViewDidChangeSelection(_ notification: Notification) {

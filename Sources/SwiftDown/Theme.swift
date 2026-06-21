@@ -69,6 +69,7 @@ public struct Theme: @unchecked Sendable {
     let mono   = UIFont.monospacedSystemFont(ofSize: base, weight: .regular)
     t.tintColor    = .label
     t.cursorColor  = .systemBlue
+    let codeBackground: UIColor = .systemGray6
     #else
     let base: CGFloat = NSFont.systemFontSize
     let label: NSColor = .labelColor
@@ -80,16 +81,26 @@ public struct Theme: @unchecked Sendable {
     let mono  = NSFont.monospacedSystemFont(ofSize: base, weight: .regular)
     t.tintColor   = .labelColor
     t.cursorColor = .controlAccentColor
+    let codeBackground = NSColor(name: nil) { appearance in
+      appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        ? NSColor(white: 1.0, alpha: 0.10)
+        : NSColor(white: 0.0, alpha: 0.07)
+    }
     #endif
 
     t.styles[.body]      = Style(attributes: [.foregroundColor: label, .font: body])
     t.styles[.bold]      = Style(attributes: [.font: bold])
     t.styles[.italic]    = Style(attributes: [.font: italic])
-    t.styles[.code]      = Style(attributes: [.font: mono, .foregroundColor: secondary])
-    t.styles[.codeBlock] = Style(attributes: [.font: mono, .foregroundColor: secondary])
+    t.styles[.code]      = Style(attributes: [.font: mono, .foregroundColor: label, .codeBackground: codeBackground])
+    t.styles[.codeBlock] = Style(attributes: [.font: mono, .foregroundColor: secondary, .codeBlockBackground: codeBackground])
     t.styles[.quote]     = Style(attributes: [.foregroundColor: secondary])
     t.styles[.list]      = Style(attributes: [.foregroundColor: label])
-    t.styles[.link]      = Style(attributes: [.foregroundColor: secondary])
+    #if os(iOS)
+    let linkColor: UIColor = .link
+    #else
+    let linkColor: NSColor = .controlAccentColor
+    #endif
+    t.styles[.link]      = Style(attributes: [.foregroundColor: linkColor, .underlineStyle: NSUnderlineStyle.single.rawValue])
 
     let h: [(MarkdownNode.MarkdownType, CGFloat)] = [
       (.header1, base * 1.7), (.header2, base * 1.4), (.header3, base * 1.2),
@@ -203,9 +214,11 @@ public struct Theme: @unchecked Sendable {
   static func applyMarkdown(markdown: MarkdownNode, with theme: Theme) -> [NSAttributedString.Key:
     Any] {
     switch markdown.type {
-    case .checkboxUnchecked, .checkboxChecked, .checkboxItemPrefix:
-      // Hide raw characters — custom draw renders SF symbols, bullet prefix is suppressed.
-      return [.foregroundColor: UniversalColor.clear]
+    case .linkSyntax:
+      // expansion = log(scale factor); -10 → ~0.000045× normal glyph advance (sub-pixel gap)
+      return [.foregroundColor: UniversalColor.clear, .expansion: -10.0, .underlineStyle: 0]
+    case .syntaxMarker:
+      return [.foregroundColor: UniversalColor.veryDimLabel]
     case .checkboxCheckedLine:
       return [
         .strikethroughStyle: NSUnderlineStyle.single.rawValue,
@@ -213,16 +226,29 @@ public struct Theme: @unchecked Sendable {
       ]
     case .checkboxLine:
       // Enlarge line height so the bigger SF symbol has room to render without clipping.
+      // minimumLineHeight adds extra space at the BOTTOM of the line (in NSTextView's flipped
+      // coordinate system) so the glyphs sit near the top of the enlarged box.
+      // To centre them, compute the offset that places the cap-height midpoint at the line midpoint:
+      //   offset = -(h/2 − ascender + capHeight/2)
+      // Both UIFont and NSFont expose ascender and capHeight directly.
       let ps = NSMutableParagraphStyle()
       #if os(iOS)
-      let fontSize = (theme.styles[.body]?.attributes[.font] as? UIFont)?.pointSize ?? UIFont.labelFontSize
+      let bodyFont = theme.styles[.body]?.attributes[.font] as? UIFont
+      let fontSize = bodyFont?.pointSize ?? UIFont.labelFontSize
       #else
-      let fontSize = (theme.styles[.body]?.attributes[.font] as? NSFont)?.pointSize ?? NSFont.systemFontSize
+      let bodyFont = theme.styles[.body]?.attributes[.font] as? NSFont
+      let fontSize = bodyFont?.pointSize ?? NSFont.systemFontSize
       #endif
+      let ascender  = bodyFont?.ascender  ?? fontSize * 0.80
+      let capHeight = bodyFont?.capHeight ?? fontSize * 0.72
       let h = fontSize * 1.9
       ps.minimumLineHeight = h
       ps.maximumLineHeight = h
-      return [.paragraphStyle: ps]
+      let offset = 6
+      return [.paragraphStyle: ps, .baselineOffset: offset]
+    case .bulletLine:
+      // Line height is driven by BulletAttachment.bounds.height — no paragraph style needed.
+      return [:]
     default:
       guard let attributes = theme.styles[markdown.type]?.attributes else { return [:] }
       return attributes

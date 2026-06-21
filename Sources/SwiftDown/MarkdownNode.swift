@@ -12,12 +12,14 @@ public struct MarkdownNode: Equatable {
   public let rawType: Int
   public let type: MarkdownType
   public let headingLevel: Int
+  public let destination: String?
 
-  public init(range: NSRange, type: MarkdownType, headingLevel: Int = 0) {
+  public init(range: NSRange, type: MarkdownType, headingLevel: Int = 0, destination: String? = nil) {
     self.range = range
     self.rawType = type.rawValue
     self.type = type
     self.headingLevel = headingLevel
+    self.destination = destination
   }
 
   // MARK: - MarkdownType
@@ -42,6 +44,9 @@ public struct MarkdownNode: Equatable {
     case checkboxCheckedLine // full line of a checked item (strikethrough)
     case checkboxLine        // full line of any checkbox item (paragraph style / line height)
     case checkboxItemPrefix  // the `- ` bullet prefix before the [ ] marker (hidden)
+    case bulletLine          // full line of a plain bullet item (paragraph style / line height)
+    case syntaxMarker        // a markdown delimiter character (e.g. `#`, `**`, `` ` ``) to dim
+    case linkSyntax          // the `(url)` part of a markdown link — rendered transparent
 
     var rawValue: Int {
       switch self {
@@ -65,6 +70,9 @@ public struct MarkdownNode: Equatable {
       case .checkboxCheckedLine: return 24
       case .checkboxLine: return 25
       case .checkboxItemPrefix: return 26
+      case .bulletLine: return 28
+      case .syntaxMarker: return 27
+      case .linkSyntax: return 29
       }
     }
 
@@ -85,6 +93,8 @@ public struct MarkdownNode: Equatable {
       case 24: return MarkdownType.checkboxCheckedLine
       case 25: return MarkdownType.checkboxLine
       case 26: return MarkdownType.checkboxItemPrefix
+      case 28: return MarkdownType.bulletLine
+      case 27: return MarkdownType.syntaxMarker
       default: return nil
       }
     }

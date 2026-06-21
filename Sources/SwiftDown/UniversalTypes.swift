@@ -17,6 +17,7 @@ import Foundation
   extension UIColor {
     static var dimLabel: UIColor { .secondaryLabel }
     static var veryDimLabel: UIColor { .tertiaryLabel }
+    static var ultraDimLabel: UIColor { .quaternaryLabel }
   }
 #elseif os(macOS)
   import AppKit
@@ -28,5 +29,6 @@ import Foundation
   extension NSColor {
     static var dimLabel: NSColor { .secondaryLabelColor }
     static var veryDimLabel: NSColor { .tertiaryLabelColor }
+    static var ultraDimLabel: NSColor { .quaternaryLabelColor }
   }
 #endif
