@@ -582,6 +582,7 @@ class MarkdownLayoutManager: NSLayoutManager {
       let containerSize = CGSize(width: frame.size.width, height: CGFloat.greatestFiniteMagnitude)
       let container = NSTextContainer(size: containerSize)
       container.widthTracksTextView = true
+      container.lineFragmentPadding = 0
 
       layoutManager.addTextContainer(container)
       storage.addLayoutManager(layoutManager)
@@ -1049,7 +1050,7 @@ class MarkdownLayoutManager: NSLayoutManager {
       tv.drawsBackground = true
       tv.isEditable = self.isEditable
       tv.isHorizontallyResizable = false
-      tv.isVerticallyResizable = true
+      tv.isVerticallyResizable = scrollEnabled
       tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
       tv.minSize = NSSize(width: 0, height: scrollEnabled ? scrollView.contentSize.height : 0)
       tv.textContainerInset = NSSize(width: self.insetsSize, height: self.insetsSize)

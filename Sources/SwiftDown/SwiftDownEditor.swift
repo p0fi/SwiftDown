@@ -257,6 +257,7 @@ public struct SwiftDownEditor: UIViewRepresentable {
     private(set) var insetsSize: CGFloat = 0
     private(set) var cursorRectsEnabled: Bool = true
     private(set) var scrollEnabled: Bool = true
+    private(set) var minContentHeight: CGFloat = 0
 
     public var onTextChange: (String) -> Void = { _ in }
     public var onSelectionChange: (NSRange) -> Void = { _ in }
@@ -273,7 +274,7 @@ public struct SwiftDownEditor: UIViewRepresentable {
 
     public func sizeThatFits(_ proposal: ProposedViewSize, nsView: SwiftDown, context: Context) -> CGSize? {
       guard !scrollEnabled else { return nil }
-      let height = nsView.contentHeight
+      let height = max(nsView.contentHeight, minContentHeight)
       return CGSize(width: proposal.width ?? 200, height: height)
     }
 
@@ -363,6 +364,12 @@ extension SwiftDownEditor {
   public func scrollEnabled(_ enabled: Bool) -> Self {
     var editor = self
     editor.scrollEnabled = enabled
+    return editor
+  }
+
+  public func minHeight(_ height: CGFloat) -> Self {
+    var editor = self
+    editor.minContentHeight = height
     return editor
   }
   #endif
