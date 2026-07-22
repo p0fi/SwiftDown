@@ -409,7 +409,7 @@ class MarkdownLayoutManager: NSLayoutManager {
 
     // MARK: - Tab / Shift-Tab indentation (hardware keyboard)
 
-    override var keyCommands: [UIKeyCommand]? {
+    public override var keyCommands: [UIKeyCommand]? {
       var commands = super.keyCommands ?? []
       commands.append(UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(handleTabIndent)))
       commands.append(UIKeyCommand(input: "\t", modifierFlags: .shift, action: #selector(handleShiftTabIndent)))
