@@ -980,6 +980,14 @@ class MarkdownLayoutManager: NSLayoutManager {
     }
   }
 
+  // Used when scrollEnabled=false: forwards scroll events up the responder chain so the
+  // outer SwiftUI ScrollView handles them rather than this inner view trying to scroll.
+  private class NoScrollScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+      nextResponder?.scrollWheel(with: event)
+    }
+  }
+
   public class SwiftDown: NSView {
     var theme: Theme
     private var isEditable: Bool
@@ -1022,17 +1030,20 @@ class MarkdownLayoutManager: NSLayoutManager {
       set(value) { textView.selectedRanges = value }
     }
 
-    // MARK: - ScrollView (scroll mode only)
+    // MARK: - ScrollView
+    // When scrollEnabled=true: standard NSScrollView with scrollers.
+    // When scrollEnabled=false: NoScrollScrollView — transparent wrapper that routes clicks
+    // to the documentView (NSTextView) and forwards scroll events to the outer SwiftUI ScrollView.
     private lazy var scrollView: NSScrollView = {
-      let sv = NSScrollView()
-      sv.drawsBackground = true
+      let sv = scrollEnabled ? NSScrollView() : NoScrollScrollView()
+      sv.drawsBackground = scrollEnabled
       sv.borderType = .noBorder
-      sv.hasVerticalScroller = true
+      sv.hasVerticalScroller = scrollEnabled
       sv.hasHorizontalRuler = false
       sv.autoresizingMask = [.width, .height]
       sv.translatesAutoresizingMaskIntoConstraints = false
-      sv.autohidesScrollers = true
-      sv.verticalScroller = TransparentBackgroundScroller()
+      sv.autohidesScrollers = scrollEnabled
+      if scrollEnabled { sv.verticalScroller = TransparentBackgroundScroller() }
       return sv
     }()
 
@@ -1050,7 +1061,7 @@ class MarkdownLayoutManager: NSLayoutManager {
       tv.drawsBackground = true
       tv.isEditable = self.isEditable
       tv.isHorizontallyResizable = false
-      tv.isVerticallyResizable = scrollEnabled
+      tv.isVerticallyResizable = true
       tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
       tv.minSize = NSSize(width: 0, height: scrollEnabled ? scrollView.contentSize.height : 0)
       tv.textContainerInset = NSSize(width: self.insetsSize, height: self.insetsSize)
@@ -1078,6 +1089,16 @@ class MarkdownLayoutManager: NSLayoutManager {
       fatalError("init(coder:) has not been implemented")
     }
 
+    public override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      guard window != nil, !didSetupSubviews else { return }
+      didSetupSubviews = true
+      setupSubviews()
+      Task { @MainActor in setupTextView() }
+    }
+
+    // Fallback: also set up from the draw cycle in case viewDidMoveToWindow fires
+    // before SwiftUI has wired the NSView into a real window.
     public override func viewWillDraw() {
       super.viewWillDraw()
       guard !didSetupSubviews else { return }
@@ -1087,27 +1108,37 @@ class MarkdownLayoutManager: NSLayoutManager {
     }
 
     private func setupSubviews() {
-      if scrollEnabled {
-        scrollView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(scrollView)
-        NSLayoutConstraint.activate([
-          scrollView.topAnchor.constraint(equalTo: topAnchor),
-          scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
-          scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
-          scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
-        ])
-      } else {
-        textView.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(textView)
-        NSLayoutConstraint.activate([
-          textView.topAnchor.constraint(equalTo: topAnchor),
-          textView.trailingAnchor.constraint(equalTo: trailingAnchor),
-          textView.bottomAnchor.constraint(equalTo: bottomAnchor),
-          textView.leadingAnchor.constraint(equalTo: leadingAnchor),
-        ])
+      scrollView.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(scrollView)
+      NSLayoutConstraint.activate([
+        scrollView.topAnchor.constraint(equalTo: topAnchor),
+        scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
+        scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+        scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+      ])
+      if !scrollEnabled {
         NotificationCenter.default.addObserver(
           self, selector: #selector(onTextChange),
           name: NSText.didChangeNotification, object: textView)
+      }
+    }
+
+    public override func layout() {
+      super.layout()
+      if didSetupSubviews {
+        // Ensure textView always fills at least the visible area of its enclosing scrollView.
+        // In scroll mode: standard NSScrollView contentSize. In non-scroll mode:
+        // NoScrollScrollView.contentSize equals its frame (= sizeThatFits result from SwiftUI),
+        // so textView fills the full viewport when content is short.
+        let minH = scrollView.contentSize.height
+        if minH > 0 {
+          textView.minSize = NSSize(width: 0, height: minH)
+          if textView.frame.height < minH {
+            var f = textView.frame
+            f.size.height = minH
+            textView.frame = f
+          }
+        }
       }
     }
 
@@ -1117,9 +1148,7 @@ class MarkdownLayoutManager: NSLayoutManager {
 
     @MainActor
     func setupTextView() {
-      if scrollEnabled {
-        scrollView.documentView = textView
-      }
+      scrollView.documentView = textView
       highlighter = SwiftDownHighlighter(textView: textView)
     }
 
